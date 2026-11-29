@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Frontend Demo · 我的第一个前端项目</title>
+    <meta name="description" content="一个使用原生 HTML、CSS 和 JavaScript 编写的基础前端项目。" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚀</text></svg>" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="./">
+        <span class="brand-mark">▲</span>
+        <span>Frontend Demo</span>
+      </a>
+      <button id="theme-toggle" class="theme-toggle" type="button" aria-label="切换深色模式">
+        <span class="theme-icon">🌙</span>
+      </button>
+    </header>
+
+    <main class="page">
+      <section class="hero">
+        <p class="eyebrow">HTML · CSS · JavaScript</p>
+        <h1>你好，世界 👋</h1>
+        <p class="lede">
+          这是一个最基础的前端项目：没有任何构建工具，零依赖，双击 <code>index.html</code> 就能运行。
+        </p>
+        <div class="actions">
+          <button id="counter" class="btn btn-primary" type="button">
+            点我 <span id="count" class="badge">0</span>
+          </button>
+          <a class="btn btn-ghost" href="#about">了解更多</a>
+        </div>
+      </section>
+
+      <section id="about" class="cards">
+        <article class="card">
+          <h2>📄 结构清晰</h2>
+          <p>HTML 负责内容，CSS 负责样式，JS 负责交互，三个文件各司其职。</p>
+        </article>
+        <article class="card">
+          <h2>🎨 响应式</h2>
+          <p>使用 CSS 变量与 Flexbox / Grid 布局，手机和桌面端都能正常显示。</p>
+        </article>
+        <article class="card">
+          <h2>⚡ 零依赖</h2>
+          <p>不需要 npm install，也不需要打包，直接用浏览器打开即可。</p>
+        </article>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <p>© <span id="year">2026</span> Frontend Demo · 用 ❤️ 手写</p>
+    </footer>
+
+    <script src="main.js"></script>
+  </body>
+</html>
