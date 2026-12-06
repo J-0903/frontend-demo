@@ -1,0 +1,15 @@
+{
+  "name": "weather-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "和风天气后端代理 + 静态前端（零依赖）",
+  "main": "server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

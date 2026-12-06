@@ -1,45 +1,39 @@
-# Frontend Demo
+# frontend-demo
 
-一个最基础的前端项目：纯 **HTML + CSS + JavaScript**，零依赖、无构建步骤。
+前端练习仓库，包含三部分：
 
-## 快速开始
+| 目录 | 内容 |
+| --- | --- |
+| 根目录 | 最初的静态小页面：原生 HTML + CSS + JS，零依赖 |
+| `prototype/` | **学习桌面原型**：9:16 黑底仪表盘，含标注版、静态预览图 |
+| `server/` | **零依赖 Node 后端**：和风天气代理 + 备忘录 API，同时托管 `prototype/` |
 
-直接用浏览器打开 `index.html` 即可。
-
-如果想用本地服务器（推荐，避免个别浏览器对 `file://` 的限制）：
+## 本地运行
 
 ```bash
-# 任选一种
-npx serve .
-python -m http.server 8000
+cd server
+cp .env.example .env     # 填入 QWEATHER_KEY / QWEATHER_HOST
+npm start                # → http://127.0.0.1:3000/
 ```
 
-然后访问 <http://localhost:8000>。
+页面会自动加载实时天气（每 5 分钟刷新一次），并支持备忘录增删改查。
+改动 `prototype/index.html` 后浏览器会自动重载，无需手动刷新。
 
-## 目录结构
+## 在线预览
 
-```
-frontend-demo/
-├── index.html   # 页面结构
-├── styles.css   # 样式与主题变量
-├── main.js      # 交互逻辑
-├── .gitignore
-└── README.md
-```
+- 静态小页面：<https://j-0903.github.io/frontend-demo/>
+- 学习桌面原型：<https://j-0903.github.io/frontend-demo/prototype/>
 
-## 功能
+> GitHub Pages 只有静态文件，没有后端，因此线上版天气显示占位、备忘录不可用；完整效果需要本地运行 `server/`。
 
-- 计数器：点击按钮累加，刷新后仍保留（localStorage）
-- 深色 / 浅色主题切换，自动跟随系统偏好
-- 响应式布局，支持手机与桌面
-- 键盘可访问，尊重 `prefers-reduced-motion`
+## 接口
 
-## 部署到 GitHub Pages
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/weather` | 缓存 5 分钟的天气数据 |
+| GET | `/api/health` | 服务诊断 |
+| GET | `/api/version` | 页面文件版本（前端自动重载用） |
+| GET/POST | `/api/memos` | 备忘录列表 / 新增 |
+| PATCH/DELETE | `/api/memos/:id` | 备忘录修改 / 删除 |
 
-1. 打开仓库 **Settings → Pages → Build and deployment**。
-2. **Source** 选择 **Deploy from a branch**，分支选 `main`、目录选 `/ (root)`，保存。
-3. 等一两分钟，访问 `https://<你的用户名>.github.io/frontend-demo/` 即可看到页面。
-
-## 许可
-
-MIT
+详见 [server/README.md](server/README.md)。
