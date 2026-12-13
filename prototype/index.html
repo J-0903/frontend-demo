@@ -996,7 +996,8 @@
             almSub.textContent = `${a.yinli} · ${a.wuxing}`;
             renderTags(almYi, (a.yi || []).slice(0, 4));
             renderTags(almJi, (a.ji || []).slice(0, 4));
-            almFoot.textContent = `${a.chongsha} · 五行 ${a.wuxing} · 共 ${a.yi?.length || 0} 宜 ${a.ji?.length || 0} 忌`;
+            const total = a.yiAll ? ` · 原始 ${a.yiAll} 宜 ${a.jiAll} 忌` : "";
+            almFoot.textContent = `${a.chongsha} · 五行 ${a.wuxing}${total}`;
           }
 
           // 足球

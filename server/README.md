@@ -122,7 +122,7 @@ npm start
 
 | 字段 | 来源 | 说明 |
 | --- | --- | --- |
-| `almanac` | `v.juhe.cn/laohuangli/d` | 农历、五行、冲煞、宜/忌列表（原始全量，前端取前 4 个展示） |
+| `almanac` | `v.juhe.cn/laohuangli/d` | 农历、五行、冲煞、宜/忌列表；**已过滤美容/婚丧/农事等与 14–20 岁无关的词**（美甲浴足、理发、开光、祭祀、嫁娶、安葬、破土等），前端取前 4 个展示 |
 | `football` | `apis.juhe.cn/fapig/football/query` | 最近一场比分，含联赛名、阶段、状态 |
 
 ```json
