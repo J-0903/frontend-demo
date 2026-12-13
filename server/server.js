@@ -442,6 +442,10 @@ function cutText(text, max = 20) {
   if (m && [...m[0]].length >= Math.floor(max * 0.6)) {
     return [...m[0]].slice(0, -1).join("");
   }
+  // 结尾卡在英文单词中间时，回退到最后一个空格
+  if (/[A-Za-z]$/.test(head) && head.includes(" ")) {
+    return head.slice(0, head.lastIndexOf(" ")).trim();
+  }
   return head;
 }
 
@@ -552,6 +556,92 @@ async function buildDigest() {
   digestCache.error = null;
   return digestCache;
 }
+/* ------------------------------------------------------------------ */
+/* 综合资讯流：时政（中国）/ 游戏 / 足球（全球）                       */
+/* ------------------------------------------------------------------ */
+
+const feedCache = { at: 0, data: null };
+
+/** 游戏资讯：Google News 在国内不可达，改用机核 + IGN 中国 */
+const GAME_FEEDS = ["https://www.gcores.com/rss", "https://www.ign.com.cn/rss"];
+
+async function fetchGameNews() {
+  const titles = [];
+  for (const feed of GAME_FEEDS) {
+    if (titles.length >= 10) break;
+    try {
+      titles.push(...(await fetchRssTitles(feed)));
+    } catch {
+      /* 单个源失败不影响其他 */
+    }
+  }
+
+  const seen = new Set();
+  const items = [];
+  const ordered = [...titles].sort((a, b) => {
+    const na = condenseTitle(a).natural ? 0 : 1;
+    const nb = condenseTitle(b).natural ? 0 : 1;
+    return na - nb;
+  });
+  for (const raw of ordered) {
+    if (SAFE_BLOCK.some((w) => raw.includes(w))) continue;
+    const { text, natural } = condenseTitle(raw);
+    const len = [...text].length;
+    if (len < 6 || len > 20) continue;
+    if (seen.has(text)) continue;
+    seen.add(text);
+    items.push({ text, raw, natural });
+    if (items.length >= 3) break;
+  }
+  return items;
+}
+
+/** 全球足球：TheSportsDB 当日赛事（免费测试 key=123） */
+async function fetchGlobalFootball() {
+  const res = await fetch(
+    `https://www.thesportsdb.com/api/v1/json/123/eventsday.php?d=${localDate()}&s=Soccer`,
+    { headers: { Accept: "application/json", "User-Agent": "weather-server/1.0" }, signal: AbortSignal.timeout(12000) }
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  const events = (json.events || []).filter((e) => e.strHomeTeam && e.strAwayTeam);
+  if (!events.length) return [];
+
+  return events.slice(0, 3).map((e) => {
+    const hasScore = e.intHomeScore !== null && e.intHomeScore !== "";
+    const score = hasScore ? `${e.intHomeScore}-${e.intAwayScore}` : "vs";
+    return {
+      text: cutText(`${e.strHomeTeam} ${score} ${e.strAwayTeam}`, 26),
+      detail: { league: e.strLeague, time: e.strTime, status: e.strStatus },
+    };
+  });
+}
+
+/** 三路并行，任何一路失败不影响其他 */
+async function buildFeed() {
+  if (feedCache.data && Date.now() - feedCache.at < 5 * 60 * 1000) return feedCache;
+
+  const [politics, games, football] = await Promise.allSettled([
+    buildDigest().then((d) => d.data.map((x) => ({ text: x.text, raw: x.detail?.title }))),
+    fetchGameNews(),
+    fetchGlobalFootball(),
+  ]);
+
+  const take = (r) => (r.status === "fulfilled" ? r.value : []);
+
+  feedCache.at = Date.now();
+  feedCache.data = {
+    updatedAt: new Date(feedCache.at).toISOString(),
+    politics: take(politics),
+    games: take(games),
+    football: take(football),
+    errors: [politics, games, football]
+      .map((r, i) => (r.status === "rejected" ? `${["时政", "游戏", "足球"][i]}: ${r.reason?.message}` : null))
+      .filter(Boolean),
+  };
+  return feedCache;
+}
+
 /* ------------------------------------------------------------------ */
 /* 黄历 + 足球（聚合数据）                                             */
 /* ------------------------------------------------------------------ */
@@ -781,6 +871,15 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // 综合资讯流（时政 / 游戏 / 足球）
+  if (url.pathname === "/api/feed") {
+    try {
+      const f = await buildFeed();
+      return sendJson(res, 200, { ok: true, ...f.data });
+    } catch (err) {
+      return sendJson(res, 503, { ok: false, error: err.message });
+    }
+  }
   // 黄历 + 足球
   if (url.pathname === "/api/extras") {
     try {

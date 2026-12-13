@@ -451,6 +451,10 @@
         border-right: 1px solid var(--line);
       }
 
+      .news.is-hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
       .news-list {
         flex: 1;
         min-width: 0;
@@ -689,13 +693,6 @@
               <div class="ex-foot" id="alm-foot"></div>
             </section>
 
-            <section class="ex-block">
-              <div class="ex-head">
-                <h2 class="ex-title"><span class="dot"></span>足球</h2>
-                <span class="ex-sub" id="fb-sub">—</span>
-              </div>
-              <div class="fb-line" id="fb-line">—</div>
-            </section>
           </div>
         </section>
 
@@ -747,8 +744,8 @@
         </div>
 
         <!-- ⑤ 时政新闻 -->
-        <div class="news">
-          <span class="news-label">时政</span>
+        <div class="news" id="feed-panel">
+          <span class="news-label" id="news-label">时政</span>
           <ol class="news-list" id="news-list">
             <li><span class="nl-no">1</span><span class="nl-text">加载中…</span></li>
             <li><span class="nl-no">2</span><span class="nl-text">加载中…</span></li>
@@ -969,8 +966,7 @@
       const almYi = document.getElementById("alm-yi");
       const almJi = document.getElementById("alm-ji");
       const almFoot = document.getElementById("alm-foot");
-      const fbSub = document.getElementById("fb-sub");
-      const fbLine = document.getElementById("fb-line");
+
 
       function renderTags(box, items) {
         box.textContent = "";
@@ -1000,63 +996,96 @@
             almFoot.textContent = `${a.chongsha} · 五行 ${a.wuxing}${total}`;
           }
 
-          // 足球
-          const f = json.football || {};
-          if (f.error) {
-            fbSub.textContent = f.error;
-          } else {
-            fbSub.textContent = [f.league, f.stage, f.status].filter(Boolean).join(" · ");
-            const short = (n) => String(n || "").replace(/队$/, "");
-            fbLine.textContent = "";
-            const t1 = document.createElement("span");
-            t1.textContent = short(f.team1);
-            const score = document.createElement("span");
-            score.className = "fb-score";
-            score.textContent = `${f.score1} : ${f.score2}`;
-            const t2 = document.createElement("span");
-            t2.textContent = short(f.team2);
-            fbLine.append(t1, score, t2);
-            fbLine.title = `${f.league} ${f.date} ${f.team1} ${f.score1}:${f.score2} ${f.team2}`;
-          }
+
         } catch {
           /* 后端没开就保持占位 */
         }
       }
       loadExtras();
       setInterval(loadExtras, 30 * 60 * 1000);
-      // ---------- 时政要闻（公开 RSS） ----------
-      const digestList = document.getElementById("news-list");
+      // ---------- 综合资讯轮播（时政 / 游戏 / 足球） ----------
+      const feedPanel = document.getElementById("feed-panel");
+      const feedLabel = document.getElementById("news-label");
+      const feedList = document.getElementById("news-list");
 
-      function renderDigest(items) {
-        digestList.textContent = "";
-        for (const it of items) {
+      const SLIDES = [
+        { key: "politics", label: "时政" },
+        { key: "games", label: "游戏" },
+        { key: "football", label: "足球" },
+      ];
+      const CYCLE_MS = 5 * 60 * 1000; // 总周期 5 分钟
+      const SHOW_MS = 60 * 1000; // 每轮只显示 1 分钟
+      const SLIDE_MS = 20 * 1000; // 显示期间每 20 秒换一档
+
+      let feedData = null;
+      let currentKey = "";
+
+      function renderFeed(key, label) {
+        const items = (feedData && feedData[key]) || [];
+        feedLabel.textContent = label;
+        feedList.textContent = "";
+        if (!items.length) {
+          const li = document.createElement("li");
+          const t = document.createElement("span");
+          t.className = "nl-text";
+          t.textContent = "暂无内容";
+          li.appendChild(t);
+          feedList.appendChild(li);
+          return;
+        }
+        items.slice(0, 3).forEach((it, i) => {
           const li = document.createElement("li");
           const no = document.createElement("span");
           no.className = "nl-no";
-          no.textContent = String(it.no);
+          no.textContent = String(i + 1);
           const text = document.createElement("span");
           text.className = "nl-text";
           text.textContent = it.text || "";
-          const full = it.detail?.title || it.text || "";
+          const full = it.detail?.title || it.detail?.league || it.raw || it.text || "";
           if (full) text.title = full;
           li.append(no, text);
-          digestList.appendChild(li);
+          feedList.appendChild(li);
+        });
+      }
+
+      function tickFeed() {
+        // 导出静态图时固定显示时政，方便出图
+        if (isShot) {
+          if (currentKey !== "politics") {
+            currentKey = "politics";
+            renderFeed("politics", "时政");
+          }
+          return;
+        }
+        // 以整 5 分钟为窗口，前 1 分钟显示
+        const elapsed = Date.now() % CYCLE_MS;
+        const visible = elapsed < SHOW_MS;
+        feedPanel.classList.toggle("is-hidden", !visible);
+        if (!visible) return;
+
+        const slide = SLIDES[Math.floor(elapsed / SLIDE_MS) % SLIDES.length];
+        if (slide.key !== currentKey) {
+          currentKey = slide.key;
+          renderFeed(slide.key, slide.label);
         }
       }
 
-      async function loadDigest() {
+      async function loadFeed() {
         try {
-          const res = await fetch(`${API_BASE}/api/politics`, { cache: "no-store" });
+          const res = await fetch(`${API_BASE}/api/feed`, { cache: "no-store" });
           const json = await res.json();
-          if (!json.ok || !Array.isArray(json.items) || !json.items.length) return;
-          renderDigest(json.items);
-
+          if (!json.ok) return;
+          feedData = json;
+          currentKey = ""; // 强制重绘
+          tickFeed();
         } catch {
           /* 后端没开就保持占位 */
         }
       }
-      loadDigest();
-      setInterval(loadDigest, 10 * 60 * 1000);
+
+      loadFeed();
+      setInterval(loadFeed, 5 * 60 * 1000); // 数据每 5 分钟刷新
+      setInterval(tickFeed, 500); // 轮播每 0.5 秒校准
 
       // ---------- 自动重载：页面文件被改动后自动刷新 ----------
       if (!isShot) {

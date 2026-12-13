@@ -91,47 +91,29 @@ npm start
 - **接口路径**：天气走 `/v7/weather/now`、`/v7/weather/3d`；城市查询在新 Host（`*.qweatherapi.com`）上是 `/geo/v2/city/lookup`，老公共域名是 `/v2/city/lookup`
 - **认证方式**：当前用的是 API KEY（`X-QW-Api-Key` 请求头 + `key` 查询参数双发）。控制台公告：2027-01-01 起 API KEY 方式会受限流约束，届时可切到 JWT（后台代码里预留了位置）
 
-### 时政要闻 `GET /api/politics`
+### 综合资讯流 `GET /api/feed`
 
-从公开 RSS 抓取时政新闻，产出三条、每条 ≤20 字、适合 14–20 岁阅读，按天缓存。
+三路数据并行抓取，任何一路失败不影响其他，整体缓存 5 分钟：
 
-| 项 | 说明 |
-| --- | --- |
-| 数据源 | 人民网时政频道 RSS（主）、中新网滚动新闻（备） |
-| 是否需要 Key | 否 |
-| 条数 | 3 条，同日固定，跨天轮换 |
-| 长度 | 每条 8–20 字，优先选能自然断句的完整句，不做硬截断 |
-| 过滤 | 跳过含负面词（自杀/暴力/赌博等）与无关词（美甲）的标题 |
-| 兼容 | `/api/digest` 仍可用，指向同一份数据 |
-
-```json
-{
-  "ok": true,
-  "date": "2026-12-13",
-  "items": [
-    { "no": 1, "tag": "时政", "text": "法治力量护航民营经济高质量发展" },
-    { "no": 2, "tag": "时政", "text": "听习近平讲作风故事⑦丨114个字的碑文" },
-    { "no": 3, "tag": "时政", "text": "文脉华章丨总书记心中“最宝贵的东西”" }
-  ]
-}
-```
-
-### 黄历 / 足球 `GET /api/extras`
-
-用聚合数据的两个接口（各需独立 Key）：
-
-| 字段 | 来源 | 说明 |
+| 频道 | 来源 | 说明 |
 | --- | --- | --- |
-| `almanac` | `v.juhe.cn/laohuangli/d` | 农历、五行、冲煞、宜/忌列表；仅过滤「美甲浴足」一项，其余全量展示 |
-| `football` | `apis.juhe.cn/fapig/football/query` | 最近一场比分，含联赛名、阶段、状态 |
+| `politics` 时政 | 人民网时政 RSS（中新网备用） | 只取中国时政，每条 ≤20 字 |
+| `games` 游戏 | 机核 + IGN 中国 RSS | Google News 在国内不可达，改用这两个源 |
+| `football` 足球 | TheSportsDB（`eventsday.php?s=Soccer`，免费 key `123`） | 全球当日赛事、比分 |
 
 ```json
 {
   "ok": true,
-  "date": "2026-12-13",
-  "almanac": { "yinli": "丙午(马)年冬月初五", "wuxing": "石榴木", "chongsha": "冲兔煞东", "yi": ["房屋清洁"], "ji": ["交易"] },
-  "football": { "league": "江苏省城市足球联赛", "date": "2026-10-31", "stage": "决赛", "status": "完赛", "team1": "无锡队", "team2": "常州队", "score1": "2", "score2": "1" }
+  "updatedAt": "2026-12-13T03:45:00.000Z",
+  "politics": [{ "text": "法治力量护航民营经济高质量发展", "raw": "..." }],
+  "games": [{ "text": "高朋满座，核周报 12.12", "raw": "..." }],
+  "football": [{ "text": "Bodø/Glimt vs Sarpsborg 08", "detail": { "league": "Norwegian Eliteserien" } }]
 }
 ```
 
-按天缓存；某个源失败只影响对应区块，另一边照常返回。
+前端轮播规则（在 `prototype/index.html` 里改常量即可）：
+
+- 5 分钟一个周期，**只在每轮前 1 分钟显示**（`SHOW_MS`）
+- 显示期间每 20 秒切换频道：时政 → 游戏 → 足球（`SLIDE_MS`）
+- 数据每 5 分钟刷新一次
+- 导出静态图（`#shot`）时固定显示时政，方便出图
