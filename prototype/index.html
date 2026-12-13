@@ -693,6 +693,14 @@
               <div class="ex-foot" id="alm-foot"></div>
             </section>
 
+            <section class="ex-block">
+              <div class="ex-head">
+                <h2 class="ex-title"><span class="dot"></span>足球</h2>
+                <span class="ex-sub" id="fb-sub">—</span>
+              </div>
+              <div class="fb-line" id="fb-line">—</div>
+            </section>
+
           </div>
         </section>
 
@@ -966,6 +974,8 @@
       const almYi = document.getElementById("alm-yi");
       const almJi = document.getElementById("alm-ji");
       const almFoot = document.getElementById("alm-foot");
+      const fbSub = document.getElementById("fb-sub");
+      const fbLine = document.getElementById("fb-line");
 
 
       function renderTags(box, items) {
@@ -994,6 +1004,27 @@
             renderTags(almJi, a.ji || []);
             const total = a.yiAll ? ` · 原始 ${a.yiAll} 宜 ${a.jiAll} 忌` : "";
             almFoot.textContent = `${a.chongsha} · 五行 ${a.wuxing}${total}`;
+          }
+
+          // 足球（全球当日赛事）
+          const f = json.football || {};
+          if (f.error) {
+            fbSub.textContent = f.error;
+            fbLine.textContent = "—";
+          } else {
+            fbSub.textContent = [f.league, f.status, f.total ? `共 ${f.total} 场` : ""]
+              .filter(Boolean)
+              .join(" · ");
+            fbLine.textContent = "";
+            const t1 = document.createElement("span");
+            t1.textContent = f.team1;
+            const score = document.createElement("span");
+            score.className = "fb-score";
+            score.textContent = f.score1 !== "" && f.score1 != null ? `${f.score1} : ${f.score2}` : "vs";
+            const t2 = document.createElement("span");
+            t2.textContent = f.team2;
+            fbLine.append(t1, score, t2);
+            fbLine.title = `${f.league} ${f.date} ${f.team1} ${f.score1}${f.score1 ? ":" + f.score2 : ""} ${f.team2}`;
           }
 
 

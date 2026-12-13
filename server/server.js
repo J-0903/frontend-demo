@@ -691,32 +691,34 @@ async function fetchAlmanac() {
   };
 }
 
-/** 足球：取最近一场已完赛 */
+/** 足球：全球当日赛事（TheSportsDB，免费 key 123） */
 async function fetchFootball() {
-  if (!EXTRA.footballKey) throw new Error("未配置 JUHE_KEY_FOOTBALL");
-  const json = await juheJson(
-    `https://apis.juhe.cn/fapig/football/query?type=${EXTRA.footballType}&key=${EXTRA.footballKey}`
+  const res = await fetch(
+    `https://www.thesportsdb.com/api/v1/json/123/eventsday.php?d=${localDate()}&s=Soccer`,
+    { headers: { Accept: "application/json", "User-Agent": "weather-server/1.0" }, signal: AbortSignal.timeout(12000) }
   );
-  const result = json.result || {};
-  const rows = (result.matchs || []).flatMap((m) =>
-    (m.list || []).map((x) => ({ ...x, date: m.date }))
-  );
-  if (!rows.length) throw new Error("暂无赛程");
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  const events = (json.events || []).filter((e) => e.strHomeTeam && e.strAwayTeam);
+  if (!events.length) throw new Error("今日无赛事");
 
-  const played = rows.filter((r) => r.status === "3" || r.team1_score !== "");
-  const pick = played.length ? played[played.length - 1] : rows[0];
+  const pick = events[0];
+  const hasScore = pick.intHomeScore !== null && pick.intHomeScore !== "";
   return {
-    league: result.title || "足球",
-    date: pick.date,
-    stage: pick.match_stage || "",
-    status: pick.status_text || "",
-    team1: pick.team1,
-    team2: pick.team2,
-    score1: pick.team1_score,
-    score2: pick.team2_score,
+    league: pick.strLeague || "全球足球",
+    date: pick.dateEvent || localDate(),
+    stage: pick.strEvent || "",
+    status:
+      { NS: "未开始", FT: "完赛", HT: "中场", "1H": "上半场", "2H": "下半场", PST: "延期", CANC: "取消" }[
+        pick.strStatus
+      ] || (hasScore ? "完赛" : "未开始"),
+    team1: pick.strHomeTeam,
+    team2: pick.strAwayTeam,
+    score1: hasScore ? pick.intHomeScore : "",
+    score2: hasScore ? pick.intAwayScore : "",
+    total: events.length,
   };
 }
-
 /** 黄历 + 足球，按天缓存 */
 async function buildExtras() {
   const today = localDate();
