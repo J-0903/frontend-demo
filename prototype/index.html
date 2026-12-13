@@ -194,6 +194,17 @@
         align-items: center;
       }
 
+      /* 黄历 / 足球 / 时政 三块的显示窗口（每 5 分钟显示 2 分钟） */
+      .extras,
+      .news {
+        transition: opacity 0.6s ease;
+      }
+
+      body.info-hidden .extras,
+      body.info-hidden .news {
+        opacity: 0;
+        pointer-events: none;
+      }
       /* ---------- 黄历 / 足球 ---------- */
       .extras {
         width: 100%;
@@ -972,26 +983,21 @@
       }
       loadExtras();
       setInterval(loadExtras, 30 * 60 * 1000);
-      // ---------- 综合资讯轮播（时政 / 游戏 / 足球） ----------
+      // ---------- 时政要闻（固定时政，不轮播） ----------
       const feedPanel = document.getElementById("feed-panel");
       const feedLabel = document.getElementById("news-label");
       const feedList = document.getElementById("news-list");
 
-      const SLIDES = [
-        { key: "politics", label: "时政" },
-        { key: "games", label: "游戏" },
-        { key: "football", label: "足球" },
-      ];
-      const SLIDE_MS = 60 * 1000; // 每档显示 1 分钟，三档循环
+      // 黄历 + 足球 + 时政 一起：每 5 分钟显示 2 分钟
+      const CYCLE_MS = 5 * 60 * 1000;
+      const SHOW_MS = 2 * 60 * 1000;
 
       let feedData = null;
-      let currentKey = "";
 
-      function renderFeed(key, label) {
-        const items = (feedData && feedData[key]) || [];
-        feedLabel.textContent = label;
+      function renderFeed(items) {
+        feedLabel.textContent = "时政";
         feedList.textContent = "";
-        if (!items.length) {
+        if (!items || !items.length) {
           const li = document.createElement("li");
           const t = document.createElement("span");
           t.className = "nl-text";
@@ -1008,28 +1014,18 @@
           const text = document.createElement("span");
           text.className = "nl-text";
           text.textContent = it.text || "";
-          const full = it.detail?.title || it.detail?.league || it.raw || it.text || "";
+          const full = it.raw || it.text || "";
           if (full) text.title = full;
           li.append(no, text);
           feedList.appendChild(li);
         });
       }
 
-      function tickFeed() {
-        // 导出静态图时固定显示时政，方便出图
-        if (isShot) {
-          if (currentKey !== "politics") {
-            currentKey = "politics";
-            renderFeed("politics", "时政");
-          }
-          return;
-        }
-        // 常显，每 60 秒换一档（时政 → 游戏 → 足球）
-        const slide = SLIDES[Math.floor(Date.now() / SLIDE_MS) % SLIDES.length];
-        if (slide.key !== currentKey) {
-          currentKey = slide.key;
-          renderFeed(slide.key, slide.label);
-        }
+      // 控制黄历 / 足球 / 时政 三块的显示窗口
+      function tickVisibility() {
+        if (isShot) return;
+        const elapsed = Date.now() % CYCLE_MS;
+        document.body.classList.toggle("info-hidden", elapsed >= SHOW_MS);
       }
 
       async function loadFeed() {
@@ -1038,16 +1034,16 @@
           const json = await res.json();
           if (!json.ok) return;
           feedData = json;
-          currentKey = ""; // 强制重绘
-          tickFeed();
+          renderFeed(json.politics || []);
         } catch {
           /* 后端没开就保持占位 */
         }
       }
 
       loadFeed();
-      setInterval(loadFeed, 5 * 60 * 1000); // 数据每 5 分钟刷新
-      setInterval(tickFeed, 500); // 轮播每 0.5 秒校准
+      setInterval(loadFeed, 5 * 60 * 1000); // 数据 5 分钟刷新
+      setInterval(tickVisibility, 1000);
+      tickVisibility();
 
       // ---------- 自动重载：页面文件被改动后自动刷新 ----------
       if (!isShot) {
