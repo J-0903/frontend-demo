@@ -553,6 +553,93 @@ async function buildDigest() {
   return digestCache;
 }
 /* ------------------------------------------------------------------ */
+/* 黄历 + 足球（聚合数据）                                             */
+/* ------------------------------------------------------------------ */
+
+const EXTRA = { almanacKey: "", footballKey: "", footballType: "jiangsu" };
+
+function applyExtraEnv() {
+  EXTRA.almanacKey = process.env.JUHE_KEY_ALMANAC || "";
+  EXTRA.footballKey = process.env.JUHE_KEY_FOOTBALL || "";
+  EXTRA.footballType = process.env.JUHE_FOOTBALL_TYPE || "jiangsu";
+}
+
+const extraCache = { date: "", at: 0, data: null };
+
+async function juheJson(url) {
+  const res = await fetch(url, {
+    headers: { Accept: "application/json", "User-Agent": "weather-server/1.0" },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  if (json.error_code && Number(json.error_code) !== 0) {
+    throw new Error(`${json.reason || "调用失败"}（${json.error_code}）`);
+  }
+  return json;
+}
+
+/** 老黄历 */
+async function fetchAlmanac() {
+  if (!EXTRA.almanacKey) throw new Error("未配置 JUHE_KEY_ALMANAC");
+  const json = await juheJson(
+    `https://v.juhe.cn/laohuangli/d?date=${localDate()}&key=${EXTRA.almanacKey}`
+  );
+  const r = json.result || {};
+  const split = (s) => String(s || "").split(/\s+/).filter(Boolean);
+  return {
+    yinli: r.yinli || "",
+    wuxing: r.wuxing || "",
+    chongsha: r.chongsha || "",
+    yi: split(r.yi),
+    ji: split(r.ji),
+  };
+}
+
+/** 足球：取最近一场已完赛 */
+async function fetchFootball() {
+  if (!EXTRA.footballKey) throw new Error("未配置 JUHE_KEY_FOOTBALL");
+  const json = await juheJson(
+    `https://apis.juhe.cn/fapig/football/query?type=${EXTRA.footballType}&key=${EXTRA.footballKey}`
+  );
+  const result = json.result || {};
+  const rows = (result.matchs || []).flatMap((m) =>
+    (m.list || []).map((x) => ({ ...x, date: m.date }))
+  );
+  if (!rows.length) throw new Error("暂无赛程");
+
+  const played = rows.filter((r) => r.status === "3" || r.team1_score !== "");
+  const pick = played.length ? played[played.length - 1] : rows[0];
+  return {
+    league: result.title || "足球",
+    date: pick.date,
+    stage: pick.match_stage || "",
+    status: pick.status_text || "",
+    team1: pick.team1,
+    team2: pick.team2,
+    score1: pick.team1_score,
+    score2: pick.team2_score,
+  };
+}
+
+/** 黄历 + 足球，按天缓存 */
+async function buildExtras() {
+  const today = localDate();
+  if (extraCache.data && extraCache.date === today) return extraCache;
+
+  const [alm, fb] = await Promise.allSettled([fetchAlmanac(), fetchFootball()]);
+  extraCache.date = today;
+  extraCache.at = Date.now();
+  extraCache.data = {
+    almanac: alm.status === "fulfilled" ? alm.value : { error: alm.reason?.message || "取数失败" },
+    football: fb.status === "fulfilled" ? fb.value : { error: fb.reason?.message || "取数失败" },
+  };
+  return extraCache;
+}
+
+applyExtraEnv();
+
+/* ------------------------------------------------------------------ */
 /* HTTP 服务                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -689,6 +776,20 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // 黄历 + 足球
+  if (url.pathname === "/api/extras") {
+    try {
+      const data = await buildExtras();
+      return sendJson(res, 200, {
+        ok: true,
+        date: data.date,
+        almanac: data.data.almanac,
+        football: data.data.football,
+      });
+    } catch (err) {
+      return sendJson(res, 503, { ok: false, error: err.message });
+    }
+  }
   // 时政要闻（公开 RSS 聚合）
   if (url.pathname === "/api/politics" || url.pathname === "/api/digest") {
     try {

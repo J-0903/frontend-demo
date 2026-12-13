@@ -34,6 +34,7 @@ npm start                # → http://127.0.0.1:3000/
 | GET | `/api/health` | 服务诊断 |
 | GET | `/api/version` | 页面文件版本（前端自动重载用） |
 | GET | `/api/politics` | 时政要闻三条（公开 RSS，无需 Key，每条 ≤20 字） |
+| GET | `/api/extras` | 今日黄历 + 最近足球比分 |
 | GET/POST | `/api/memos` | 备忘录列表 / 新增 |
 | PATCH/DELETE | `/api/memos/:id` | 备忘录修改 / 删除 |
 

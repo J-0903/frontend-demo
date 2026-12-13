@@ -194,6 +194,113 @@
         align-items: center;
       }
 
+      /* ---------- 黄历 / 足球 ---------- */
+      .extras {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+
+      .ex-block {
+        border: 1px solid var(--line);
+        border-radius: 26px;
+        background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+        padding: 24px 30px;
+      }
+
+      .ex-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 16px;
+      }
+
+      .ex-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 34px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        color: #fff;
+      }
+
+      .ex-sub {
+        font-size: 26px;
+        font-weight: 500;
+        color: var(--muted);
+        letter-spacing: 0.03em;
+      }
+
+      .ex-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        margin-bottom: 10px;
+      }
+
+      .ex-key {
+        flex: none;
+        width: 50px;
+        height: 50px;
+        display: grid;
+        place-items: center;
+        border-radius: 50%;
+        font-size: 27px;
+        font-weight: 700;
+      }
+
+      .ex-key.yi {
+        color: #7ee0a8;
+        border: 1px solid rgba(126, 224, 168, 0.5);
+        background: rgba(126, 224, 168, 0.1);
+      }
+
+      .ex-key.ji {
+        color: #ff9b9b;
+        border: 1px solid rgba(255, 155, 155, 0.45);
+        background: rgba(255, 155, 155, 0.08);
+      }
+
+      .ex-tags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        min-width: 0;
+      }
+
+      .ex-tag {
+        font-size: 27px;
+        font-weight: 500;
+        padding: 4px 16px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        color: rgba(244, 245, 247, 0.9);
+        white-space: nowrap;
+      }
+
+      .ex-foot {
+        margin-top: 8px;
+        font-size: 24px;
+        color: var(--faint);
+        letter-spacing: 0.03em;
+      }
+
+      .fb-line {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        font-size: 42px;
+        font-weight: 700;
+        color: #fff;
+      }
+
+      .fb-score {
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+      }
       /* ============ 卡片行（并排） ============ */
       .cards-row {
         position: relative;
@@ -564,7 +671,33 @@
         </header>
 
         <!-- ② 中间留白区 -->
-        <section class="hero"></section>
+        <section class="hero">
+          <div class="extras">
+            <section class="ex-block">
+              <div class="ex-head">
+                <h2 class="ex-title"><span class="dot"></span>今日黄历</h2>
+                <span class="ex-sub" id="alm-sub">—</span>
+              </div>
+              <div class="ex-row">
+                <span class="ex-key yi">宜</span>
+                <div class="ex-tags" id="alm-yi"></div>
+              </div>
+              <div class="ex-row">
+                <span class="ex-key ji">忌</span>
+                <div class="ex-tags" id="alm-ji"></div>
+              </div>
+              <div class="ex-foot" id="alm-foot"></div>
+            </section>
+
+            <section class="ex-block">
+              <div class="ex-head">
+                <h2 class="ex-title"><span class="dot"></span>足球</h2>
+                <span class="ex-sub" id="fb-sub">—</span>
+              </div>
+              <div class="fb-line" id="fb-line">—</div>
+            </section>
+          </div>
+        </section>
 
         <!-- ③④ 滚动复习 / 今日待办（并排） -->
         <div class="cards-row">
@@ -831,7 +964,66 @@
       loadWeather();
       setInterval(loadWeather, REFRESH_MS);
 
-      // ---------- 今日简报（聚合数据：黄历 / 新闻 / 足球） ----------
+      // ---------- 黄历 / 足球（聚合数据） ----------
+      const almSub = document.getElementById("alm-sub");
+      const almYi = document.getElementById("alm-yi");
+      const almJi = document.getElementById("alm-ji");
+      const almFoot = document.getElementById("alm-foot");
+      const fbSub = document.getElementById("fb-sub");
+      const fbLine = document.getElementById("fb-line");
+
+      function renderTags(box, items) {
+        box.textContent = "";
+        for (const t of items) {
+          const s = document.createElement("span");
+          s.className = "ex-tag";
+          s.textContent = t;
+          box.appendChild(s);
+        }
+      }
+
+      async function loadExtras() {
+        try {
+          const res = await fetch(`${API_BASE}/api/extras`, { cache: "no-store" });
+          const json = await res.json();
+          if (!json.ok) return;
+
+          // 黄历
+          const a = json.almanac || {};
+          if (a.error) {
+            almSub.textContent = a.error;
+          } else {
+            almSub.textContent = `${a.yinli} · ${a.wuxing}`;
+            renderTags(almYi, (a.yi || []).slice(0, 4));
+            renderTags(almJi, (a.ji || []).slice(0, 4));
+            almFoot.textContent = `${a.chongsha} · 五行 ${a.wuxing} · 共 ${a.yi?.length || 0} 宜 ${a.ji?.length || 0} 忌`;
+          }
+
+          // 足球
+          const f = json.football || {};
+          if (f.error) {
+            fbSub.textContent = f.error;
+          } else {
+            fbSub.textContent = [f.league, f.stage, f.status].filter(Boolean).join(" · ");
+            const short = (n) => String(n || "").replace(/队$/, "");
+            fbLine.textContent = "";
+            const t1 = document.createElement("span");
+            t1.textContent = short(f.team1);
+            const score = document.createElement("span");
+            score.className = "fb-score";
+            score.textContent = `${f.score1} : ${f.score2}`;
+            const t2 = document.createElement("span");
+            t2.textContent = short(f.team2);
+            fbLine.append(t1, score, t2);
+            fbLine.title = `${f.league} ${f.date} ${f.team1} ${f.score1}:${f.score2} ${f.team2}`;
+          }
+        } catch {
+          /* 后端没开就保持占位 */
+        }
+      }
+      loadExtras();
+      setInterval(loadExtras, 30 * 60 * 1000);
+      // ---------- 时政要闻（公开 RSS） ----------
       const digestList = document.getElementById("news-list");
 
       function renderDigest(items) {

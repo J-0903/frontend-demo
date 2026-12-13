@@ -115,3 +115,23 @@ npm start
   ]
 }
 ```
+
+### 黄历 / 足球 `GET /api/extras`
+
+用聚合数据的两个接口（各需独立 Key）：
+
+| 字段 | 来源 | 说明 |
+| --- | --- | --- |
+| `almanac` | `v.juhe.cn/laohuangli/d` | 农历、五行、冲煞、宜/忌列表（原始全量，前端取前 4 个展示） |
+| `football` | `apis.juhe.cn/fapig/football/query` | 最近一场比分，含联赛名、阶段、状态 |
+
+```json
+{
+  "ok": true,
+  "date": "2026-12-13",
+  "almanac": { "yinli": "丙午(马)年冬月初五", "wuxing": "石榴木", "chongsha": "冲兔煞东", "yi": ["房屋清洁"], "ji": ["交易"] },
+  "football": { "league": "江苏省城市足球联赛", "date": "2026-10-31", "stage": "决赛", "status": "完赛", "team1": "无锡队", "team2": "常州队", "score1": "2", "score2": "1" }
+}
+```
+
+按天缓存；某个源失败只影响对应区块，另一边照常返回。
