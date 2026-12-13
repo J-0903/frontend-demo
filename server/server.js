@@ -410,6 +410,146 @@ async function readJsonBody(req, limit = 100 * 1024) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 每日简报（老黄历 / AI新闻 / 足球联赛）                              */
+/* ------------------------------------------------------------------ */
+
+const DIGEST = {
+  almanacKey: "",
+  newsKey: "",
+  footballKey: "",
+  newsType: "tech",
+  footballType: "jiangsu",
+};
+
+function applyDigestEnv() {
+  DIGEST.almanacKey = process.env.JUHE_KEY_ALMANAC || "";
+  DIGEST.newsKey = process.env.JUHE_KEY_NEWS || "";
+  DIGEST.footballKey = process.env.JUHE_KEY_FOOTBALL || "";
+  DIGEST.newsType = process.env.JUHE_NEWS_TYPE || "tech";
+  DIGEST.footballType = process.env.JUHE_FOOTBALL_TYPE || "jiangsu";
+}
+
+applyDigestEnv();
+
+/** 简报缓存：按天缓存，同一天内内容稳定 */
+const digestCache = { date: "", at: 0, data: null, error: null };
+
+const SAFE_BLOCK = [
+  "自杀", "死亡", "身亡", "强奸", "色情", "赌博", "毒品", "枪击", "屠杀",
+  "战争", "伤亡", "血腥", "暴力", "恐怖袭击", "车祸", "坠亡", "跳楼",
+];
+
+/** 按字符数截断，尽量停在标点处 */
+function cutText(text, max = 20) {
+  const s = String(text || "").replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  if ([...s].length <= max) return s;
+  const head = [...s].slice(0, max).join("");
+  // 往回找标点，避免把词切断
+  const m = head.match(/^[\s\S]*[，。；：、！？]/);
+  if (m && [...m[0]].length >= Math.floor(max * 0.6)) {
+    return [...m[0]].slice(0, -1).join("");
+  }
+  return head;
+}
+
+async function juheGet(url) {
+  const res = await fetch(url, {
+    headers: { Accept: "application/json", "User-Agent": "weather-server/1.0" },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const json = await res.json();
+  if (json.error_code && Number(json.error_code) !== 0) {
+    throw new Error(`${json.reason || "调用失败"}（${json.error_code}）`);
+  }
+  return json;
+}
+
+/** 1. 老黄历 → 宜 … 忌 … */
+async function digestAlmanac() {
+  if (!DIGEST.almanacKey) return { text: "老黄历未配置", tag: "黄历" };
+  const date = new Date().toISOString().slice(0, 10);
+  const json = await juheGet(
+    `https://v.juhe.cn/laohuangli/d?date=${date}&key=${DIGEST.almanacKey}`
+  );
+  const r = json.result || {};
+  const yi = String(r.yi || "").split(/\s+/).filter(Boolean).slice(0, 2);
+  const jiAll = String(r.ji || "").split(/\s+/).filter(Boolean);
+  // 避开「结婚 / 嫁娶」这类对 14–20 岁不适用的词
+  const ji = [(jiAll.find((x) => !/结婚|嫁娶|订婚|领证/.test(x)) || jiAll[0] || "")].filter(Boolean);
+  const text = `宜${yi.join("、")}；忌${ji.join("、")}`;
+  return {
+    tag: "黄历",
+    text: cutText(text, 20),
+    detail: { yinli: r.yinli, wuxing: r.wuxing, chongsha: r.chongsha, yi: r.yi, ji: r.ji },
+  };
+}
+
+/** 2. AI新闻简报 → 当天一条科技新闻 */
+async function digestNews() {
+  if (!DIGEST.newsKey) return { text: "新闻未配置", tag: "新闻" };
+  const json = await juheGet(
+    `https://apis.juhe.cn/fapigw/aibrief/list?type=${DIGEST.newsType}&page=1&page_size=20&key=${DIGEST.newsKey}`
+  );
+  const list = (json.result?.list || []).filter(
+    (it) => it && it.title && !SAFE_BLOCK.some((w) => it.title.includes(w))
+  );
+  if (!list.length) return { text: "今日暂无合适新闻", tag: "新闻" };
+
+  // 用日期做种子，保证一天之内固定同一条，跨天自动换
+  const daySeed = Math.floor(Date.now() / 86400000);
+  const pick = list[daySeed % list.length];
+  return {
+    tag: "新闻",
+    text: cutText(pick.title, 20),
+    detail: { title: pick.title, source: pick.author_name, date: pick.publish_date },
+  };
+}
+
+/** 3. 足球联赛 → 最近一场比分 */
+async function digestFootball() {
+  if (!DIGEST.footballKey) return { text: "足球未配置", tag: "足球" };
+  const json = await juheGet(
+    `https://apis.juhe.cn/fapig/football/query?type=${DIGEST.footballType}&key=${DIGEST.footballKey}`
+  );
+  const matches = json.result?.matchs || [];
+  const rows = matches.flatMap((m) => (m.list || []).map((x) => ({ ...x, date: m.date })));
+  if (!rows.length) return { text: "暂无赛程", tag: "足球" };
+
+  const played = rows.filter((r) => r.status === "3" || r.team1_score !== "");
+  const pick = (played.length ? played : rows)[played.length ? played.length - 1 : 0];
+  const short = (n) => String(n || "").replace(/队$/, "");
+  const stage = pick.match_stage ? `${pick.match_stage} ` : "";
+  const text = `苏超${stage}${short(pick.team1)}${pick.team1_score}:${pick.team2_score}${short(pick.team2)}`;
+  return {
+    tag: "足球",
+    text: cutText(text, 20),
+    detail: { date: pick.date, stage: pick.match_stage, status: pick.status_text },
+  };
+}
+
+/** 生成简报：三条各一行 */
+async function buildDigest() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (digestCache.data && digestCache.date === today) return digestCache;
+
+  const results = await Promise.allSettled([digestAlmanac(), digestNews(), digestFootball()]);
+  const items = results.map((r, i) => {
+    if (r.status === "fulfilled") {
+      return { no: i + 1, ...r.value };
+    }
+    return { no: i + 1, tag: ["黄历", "新闻", "足球"][i], text: `取数失败：${r.reason?.message || ""}` };
+  });
+
+  digestCache.date = today;
+  digestCache.at = Date.now();
+  digestCache.data = items;
+  digestCache.error = null;
+  return digestCache;
+}
+
+/* ------------------------------------------------------------------ */
 /* HTTP 服务                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -546,6 +686,15 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // 每日简报（老黄历 / 新闻 / 足球）
+  if (url.pathname === "/api/digest") {
+    try {
+      const data = await buildDigest();
+      return sendJson(res, 200, { ok: true, date: data.date, at: new Date(data.at).toISOString(), items: data.data });
+    } catch (err) {
+      return sendJson(res, 503, { ok: false, error: err.message });
+    }
+  }
   // 前端自动重载用：返回页面文件的修改时间
   if (url.pathname === "/api/version") {
     try {
@@ -626,6 +775,8 @@ try {
     debounce = setTimeout(async () => {
       await loadEnv(true);
       applyEnv();
+      applyDigestEnv();
+      digestCache.date = "";
       cache.city = null; // 地点变了，城市名缓存作废
       console.log(`[${new Date().toLocaleTimeString("zh-CN")}] .env 已变更，重新加载并刷新天气`);
       await refreshWeather();
