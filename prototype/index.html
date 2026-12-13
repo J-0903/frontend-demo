@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
@@ -194,94 +194,6 @@
         align-items: center;
       }
 
-      /* ---------- 今日简报 ---------- */
-      .digest {
-        width: 100%;
-      }
-
-      .digest-head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 20px;
-        padding-bottom: 18px;
-        margin-bottom: 8px;
-        border-bottom: 1px solid var(--line);
-      }
-
-      .digest-title {
-        display: inline-flex;
-        align-items: center;
-        gap: 12px;
-        font-size: 36px;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        color: #fff;
-      }
-
-      .digest-date {
-        font-size: 28px;
-        font-weight: 500;
-        letter-spacing: 0.04em;
-        color: var(--muted);
-        font-variant-numeric: tabular-nums;
-      }
-
-      .digest-list {
-        list-style: none;
-      }
-
-      .digest-list li {
-        display: flex;
-        align-items: center;
-        gap: 22px;
-        padding: 18px 0;
-        border-bottom: 1px solid rgba(244, 245, 247, 0.07);
-      }
-
-      .digest-list li:last-child {
-        border-bottom: 0;
-      }
-
-      .dg-no {
-        flex: none;
-        width: 52px;
-        height: 52px;
-        display: grid;
-        place-items: center;
-        border-radius: 50%;
-        border: 1px solid rgba(91, 121, 255, 0.55);
-        background: rgba(91, 121, 255, 0.12);
-        color: #9db0ff;
-        font-size: 26px;
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
-      }
-
-      .dg-text {
-        flex: 1;
-        min-width: 0;
-        font-size: 44px;
-        font-weight: 600;
-        letter-spacing: 0.01em;
-        color: rgba(244, 245, 247, 0.95);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      /* 空白区提示（仅在标注模式出现） */
-      .hero-note {
-        position: absolute;
-        right: 40px;
-        bottom: 20px;
-        font-size: 24px;
-        letter-spacing: 0.18em;
-        color: rgba(244, 245, 247, 0.13);
-        opacity: 0;
-        transition: opacity 0.3s ease;
-      }
-
       /* ============ 卡片行（并排） ============ */
       .cards-row {
         position: relative;
@@ -432,19 +344,41 @@
         border-right: 1px solid var(--line);
       }
 
-      .news-mask {
+      .news-list {
         flex: 1;
-        overflow: hidden;
-        mask-image: linear-gradient(90deg, transparent 0%, #000 6%, #000 58%, transparent 100%);
+        min-width: 0;
+        list-style: none;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
       }
 
-      .news-track {
+      .news-list li {
         display: flex;
-        gap: 70px;
+        align-items: center;
+        gap: 16px;
+        min-width: 0;
+      }
+
+      .nl-no {
+        flex: none;
+        width: 40px;
+        font-size: 30px;
+        font-weight: 700;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .nl-text {
+        flex: 1;
+        min-width: 0;
+        font-size: 40px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        color: rgba(244, 245, 247, 0.93);
         white-space: nowrap;
-        font-size: 44px;
-        color: rgba(244, 245, 247, 0.88);
-        animation: scrollX 32s linear infinite;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .news-track span::before {
@@ -630,19 +564,7 @@
         </header>
 
         <!-- ② 中间留白区 -->
-        <section class="hero">
-          <div class="digest">
-            <div class="digest-head">
-              <h2 class="digest-title"><span class="dot"></span>今日简报</h2>
-              <span class="digest-date" id="digest-date"></span>
-            </div>
-            <ol class="digest-list" id="digest-list">
-              <li><span class="dg-no">1</span><span class="dg-text">加载中…</span></li>
-              <li><span class="dg-no">2</span><span class="dg-text">加载中…</span></li>
-              <li><span class="dg-no">3</span><span class="dg-text">加载中…</span></li>
-            </ol>
-          </div>
-        </section>
+        <section class="hero"></section>
 
         <!-- ③④ 滚动复习 / 今日待办（并排） -->
         <div class="cards-row">
@@ -694,16 +616,11 @@
         <!-- ⑤ 时政新闻 -->
         <div class="news">
           <span class="news-label">时政</span>
-          <div class="news-mask">
-            <div class="news-track">
-              <span>今日要闻速览：多地推进中考改革试点</span>
-              <span>本周时政关键词：乡村振兴 · 新质生产力</span>
-              <span>一分钟读懂今日头条</span>
-              <span>今日要闻速览：多地推进中考改革试点</span>
-              <span>本周时政关键词：乡村振兴 · 新质生产力</span>
-              <span>一分钟读懂今日头条</span>
-            </div>
-          </div>
+          <ol class="news-list" id="news-list">
+            <li><span class="nl-no">1</span><span class="nl-text">加载中…</span></li>
+            <li><span class="nl-no">2</span><span class="nl-text">加载中…</span></li>
+            <li><span class="nl-no">3</span><span class="nl-text">加载中…</span></li>
+          </ol>
         </div>
 
         <!-- ⑥ AI 语音 -->
@@ -915,20 +832,19 @@
       setInterval(loadWeather, REFRESH_MS);
 
       // ---------- 今日简报（聚合数据：黄历 / 新闻 / 足球） ----------
-      const digestList = document.getElementById("digest-list");
-      const digestDate = document.getElementById("digest-date");
+      const digestList = document.getElementById("news-list");
 
       function renderDigest(items) {
         digestList.textContent = "";
         for (const it of items) {
           const li = document.createElement("li");
           const no = document.createElement("span");
-          no.className = "dg-no";
+          no.className = "nl-no";
           no.textContent = String(it.no);
           const text = document.createElement("span");
-          text.className = "dg-text";
+          text.className = "nl-text";
           text.textContent = it.text || "";
-          const full = it.detail?.title || it.detail?.yinli || it.text || "";
+          const full = it.detail?.title || it.text || "";
           if (full) text.title = full;
           li.append(no, text);
           digestList.appendChild(li);
@@ -937,12 +853,11 @@
 
       async function loadDigest() {
         try {
-          const res = await fetch(`${API_BASE}/api/digest`, { cache: "no-store" });
+          const res = await fetch(`${API_BASE}/api/politics`, { cache: "no-store" });
           const json = await res.json();
           if (!json.ok || !Array.isArray(json.items) || !json.items.length) return;
           renderDigest(json.items);
-          const d = new Date(`${json.date}T00:00:00`);
-          digestDate.textContent = `${d.getMonth() + 1}月${d.getDate()}日`;
+
         } catch {
           /* 后端没开就保持占位 */
         }

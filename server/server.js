@@ -410,47 +410,34 @@ async function readJsonBody(req, limit = 100 * 1024) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 每日简报（老黄历 / AI新闻 / 足球联赛）                              */
+/* 时政要闻（公开 RSS，无需 Key）                                      */
 /* ------------------------------------------------------------------ */
 
-const DIGEST = {
-  almanacKey: "",
-  newsKey: "",
-  footballKey: "",
-  newsType: "tech",
-  footballType: "jiangsu",
-};
+const NEWS_FEEDS = [
+  "http://www.people.com.cn/rss/politics.xml",
+  "https://www.chinanews.com.cn/rss/scroll-news.xml",
+];
 
-function applyDigestEnv() {
-  DIGEST.almanacKey = process.env.JUHE_KEY_ALMANAC || "";
-  DIGEST.newsKey = process.env.JUHE_KEY_NEWS || "";
-  DIGEST.footballKey = process.env.JUHE_KEY_FOOTBALL || "";
-  DIGEST.newsType = process.env.JUHE_NEWS_TYPE || "tech";
-  DIGEST.footballType = process.env.JUHE_FOOTBALL_TYPE || "jiangsu";
-}
-
-applyDigestEnv();
-
-/** 简报缓存：按天缓存，同一天内内容稳定 */
+/** 简报缓存：按天缓存，同一天内三条固定 */
 const digestCache = { date: "", at: 0, data: null, error: null };
 
 const SAFE_BLOCK = [
   "自杀", "死亡", "身亡", "强奸", "色情", "赌博", "毒品", "枪击", "屠杀",
-  "战争", "伤亡", "血腥", "暴力", "恐怖袭击", "车祸", "坠亡", "跳楼",
+  "战争", "伤亡", "血腥", "暴力", "恐怖袭击", "车祸", "坠亡", "跳楼", "美甲",
 ];
 
-/** 本地日期（YYYY-MM-DD），避免用 UTC 导致北京时间 0–8 点取到前一天 */
+/** 本地日期（YYYY-MM-DD） */
 function localDate(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+
 /** 按字符数截断，尽量停在标点处 */
 function cutText(text, max = 20) {
   const s = String(text || "").replace(/\s+/g, " ").trim();
   if (!s) return "";
   if ([...s].length <= max) return s;
   const head = [...s].slice(0, max).join("");
-  // 往回找标点，避免把词切断
   const m = head.match(/^[\s\S]*[，。；：、！？]/);
   if (m && [...m[0]].length >= Math.floor(max * 0.6)) {
     return [...m[0]].slice(0, -1).join("");
@@ -458,105 +445,106 @@ function cutText(text, max = 20) {
   return head;
 }
 
-async function juheGet(url) {
+/** 抓一个 RSS 的标题列表 */
+async function fetchRssTitles(url) {
   const res = await fetch(url, {
-    headers: { Accept: "application/json", "User-Agent": "weather-server/1.0" },
-    signal: AbortSignal.timeout(10000),
+    headers: { "User-Agent": "Mozilla/5.0 weather-dashboard/1.0", Accept: "application/xml,text/xml,*/*" },
+    signal: AbortSignal.timeout(12000),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  if (json.error_code && Number(json.error_code) !== 0) {
-    throw new Error(`${json.reason || "调用失败"}（${json.error_code}）`);
+  const text = await res.text();
+
+  const items = [...text.matchAll(/<item[\s\S]*?<\/item>/gi)].map((m) => m[0]);
+  const titles = [];
+  for (const item of items) {
+    const m = item.match(/<title>\s*(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?\s*<\/title>/i);
+    if (!m) continue;
+    const t = m[1]
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/<[^>]+>/g, "")
+      .trim();
+    if (t && !titles.includes(t)) titles.push(t);
   }
-  return json;
+  return titles;
 }
 
-/** 1. 老黄历 → 宜 … 忌 … */
-async function digestAlmanac() {
-  if (!DIGEST.almanacKey) return { text: "老黄历未配置", tag: "黄历" };
-  const date = localDate();
-  const json = await juheGet(
-    `https://v.juhe.cn/laohuangli/d?date=${date}&key=${DIGEST.almanacKey}`
-  );
-  const r = json.result || {};
-  const yi = String(r.yi || "").split(/\s+/).filter(Boolean).slice(0, 2);
-  const jiAll = String(r.ji || "").split(/\s+/).filter(Boolean);
-  // 避开「结婚 / 嫁娶」这类对 14–20 岁不适用的词
-  const ji = [(jiAll.find((x) => !/结婚|嫁娶|订婚|领证/.test(x)) || jiAll[0] || "")].filter(Boolean);
-  const text = `宜${yi.join("、")}；忌${ji.join("、")}`;
-  return {
-    tag: "黄历",
-    text: cutText(text, 20),
-    detail: { yinli: r.yinli, wuxing: r.wuxing, chongsha: r.chongsha, yi: r.yi, ji: r.ji },
-  };
+/**
+ * 压成 ≤20 字的一行。
+ * 返回 { text, natural }，natural=true 表示没有硬截断，读起来是完整的。
+ */
+function condenseTitle(raw) {
+  let t = String(raw || "").replace(/^【[^】]*】\s*/, "").trim();
+  t = t.replace(/^原标题[:：]\s*/, "");
+  // 去掉「XX | 」栏目前缀和结尾的括号补充
+  t = t.replace(/^[^|｜]{2,6}[|｜]\s*/, "");
+  t = t.replace(/\s*[（(][^）)]*[)）]\s*$/, "");
+  if (!t) return { text: "", natural: false };
+
+  const sentence = t.split(/[。！？]/)[0].trim();
+  const fullLen = [...sentence].length;
+
+  // 按逗号/顿号等把短句拼到 20 字以内，保留完整语义
+  const parts = sentence.split(/[，、；：]/).map((s) => s.trim()).filter(Boolean);
+  let acc = "";
+  for (const p of parts) {
+    const next = acc ? `${acc}，${p}` : p;
+    if ([...next].length > 20) break;
+    acc = next;
+  }
+  if (acc && [...acc].length >= 6) {
+    return { text: acc, natural: fullLen <= 20 || [...acc].length === fullLen };
+  }
+  return { text: cutText(sentence || t, 20), natural: false };
 }
 
-/** 2. AI新闻简报 → 当天一条科技新闻 */
-async function digestNews() {
-  if (!DIGEST.newsKey) return { text: "新闻未配置", tag: "新闻" };
-  const json = await juheGet(
-    `https://apis.juhe.cn/fapigw/aibrief/list?type=${DIGEST.newsType}&page=1&page_size=20&key=${DIGEST.newsKey}`
-  );
-  const list = (json.result?.list || []).filter(
-    (it) => it && it.title && !SAFE_BLOCK.some((w) => it.title.includes(w))
-  );
-  if (!list.length) return { text: "今日暂无合适新闻", tag: "新闻" };
-
-  // 优先选「第一个短句就 ≤20 字」的标题，读起来不会断在半截
-  const shortTitle = (t) =>
-    String(t).replace(/^【[^】]*】\s*/, "").split(/[：:，,。！？!?]/)[0].trim();
-
-  const natural = list
-    .map((it) => ({ it, s: shortTitle(it.title) }))
-    .filter((x) => [...x.s].length >= 6 && [...x.s].length <= 20);
-  const pool = natural.length
-    ? natural
-    : list.map((it) => ({ it, s: cutText(it.title, 20) }));
-
-  // 用日期做种子，保证一天之内固定同一条，跨天自动换
-  const daySeed = [...localDate()].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
-  const pick = pool[daySeed % pool.length];
-  return {
-    tag: "新闻",
-    text: pick.s,
-    detail: { title: pick.it.title, source: pick.it.author_name, date: pick.it.publish_date },
-  };
-}
-
-/** 3. 足球联赛 → 最近一场比分 */
-async function digestFootball() {
-  if (!DIGEST.footballKey) return { text: "足球未配置", tag: "足球" };
-  const json = await juheGet(
-    `https://apis.juhe.cn/fapig/football/query?type=${DIGEST.footballType}&key=${DIGEST.footballKey}`
-  );
-  const matches = json.result?.matchs || [];
-  const rows = matches.flatMap((m) => (m.list || []).map((x) => ({ ...x, date: m.date })));
-  if (!rows.length) return { text: "暂无赛程", tag: "足球" };
-
-  const played = rows.filter((r) => r.status === "3" || r.team1_score !== "");
-  const pick = (played.length ? played : rows)[played.length ? played.length - 1 : 0];
-  const short = (n) => String(n || "").replace(/队$/, "");
-  const stage = pick.match_stage ? `${pick.match_stage} ` : "";
-  const text = `苏超${stage}${short(pick.team1)}${pick.team1_score}:${pick.team2_score}${short(pick.team2)}`;
-  return {
-    tag: "足球",
-    text: cutText(text, 20),
-    detail: { date: pick.date, stage: pick.match_stage, status: pick.status_text },
-  };
-}
-
-/** 生成简报：三条各一行 */
+/** 生成时政三条 */
 async function buildDigest() {
   const today = localDate();
   if (digestCache.data && digestCache.date === today) return digestCache;
 
-  const results = await Promise.allSettled([digestAlmanac(), digestNews(), digestFootball()]);
-  const items = results.map((r, i) => {
-    if (r.status === "fulfilled") {
-      return { no: i + 1, ...r.value };
+  const errors = [];
+  const pool = [];
+
+  for (const feed of NEWS_FEEDS) {
+    try {
+      const titles = await fetchRssTitles(feed);
+      for (const raw of titles) {
+        if (SAFE_BLOCK.some((w) => raw.includes(w))) continue;
+        const { text, natural } = condenseTitle(raw);
+        const len = [...text].length;
+        if (len < 8 || len > 20) continue;
+        pool.push({ text, raw, natural });
+      }
+      if (pool.length >= 8) break; // 够用就不再抓下一个源
+    } catch (err) {
+      errors.push(`${feed}: ${err.message}`);
     }
-    return { no: i + 1, tag: ["黄历", "新闻", "足球"][i], text: `取数失败：${r.reason?.message || ""}` };
-  });
+  }
+
+  if (!pool.length) {
+    throw new Error(`时政源取数失败${errors.length ? "：" + errors.join("；") : ""}`);
+  }
+
+  // 按日期轮换，保证每天三条不同、当天固定
+  const seed = [...today].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
+  // 优先选没有硬截断的完整句子
+  const ordered = [...pool.filter((p) => p.natural), ...pool.filter((p) => !p.natural)];
+  const picked = [];
+  const used = new Set();
+  for (let i = 0; picked.length < 3 && i < ordered.length * 2; i++) {
+    const idx = (seed + i * 7) % ordered.length;
+    if (used.has(idx)) continue;
+    used.add(idx);
+    picked.push(ordered[idx]);
+  }
+
+  const items = picked.map((p, i) => ({
+    no: i + 1,
+    tag: "时政",
+    text: p.text,
+    detail: { title: p.raw },
+  }));
 
   digestCache.date = today;
   digestCache.at = Date.now();
@@ -564,7 +552,6 @@ async function buildDigest() {
   digestCache.error = null;
   return digestCache;
 }
-
 /* ------------------------------------------------------------------ */
 /* HTTP 服务                                                           */
 /* ------------------------------------------------------------------ */
@@ -702,8 +689,8 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // 每日简报（老黄历 / 新闻 / 足球）
-  if (url.pathname === "/api/digest") {
+  // 时政要闻（公开 RSS 聚合）
+  if (url.pathname === "/api/politics" || url.pathname === "/api/digest") {
     try {
       const data = await buildDigest();
       return sendJson(res, 200, { ok: true, date: data.date, at: new Date(data.at).toISOString(), items: data.data });
@@ -791,8 +778,6 @@ try {
     debounce = setTimeout(async () => {
       await loadEnv(true);
       applyEnv();
-      applyDigestEnv();
-      digestCache.date = "";
       cache.city = null; // 地点变了，城市名缓存作废
       console.log(`[${new Date().toLocaleTimeString("zh-CN")}] .env 已变更，重新加载并刷新天气`);
       await refreshWeather();
