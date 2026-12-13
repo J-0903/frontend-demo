@@ -451,10 +451,6 @@
         border-right: 1px solid var(--line);
       }
 
-      .news.is-hidden {
-        opacity: 0;
-        pointer-events: none;
-      }
       .news-list {
         flex: 1;
         min-width: 0;
@@ -986,9 +982,7 @@
         { key: "games", label: "游戏" },
         { key: "football", label: "足球" },
       ];
-      const CYCLE_MS = 5 * 60 * 1000; // 总周期 5 分钟
-      const SHOW_MS = 60 * 1000; // 每轮只显示 1 分钟
-      const SLIDE_MS = 20 * 1000; // 显示期间每 20 秒换一档
+      const SLIDE_MS = 60 * 1000; // 每档显示 1 分钟，三档循环
 
       let feedData = null;
       let currentKey = "";
@@ -1030,13 +1024,8 @@
           }
           return;
         }
-        // 以整 5 分钟为窗口，前 1 分钟显示
-        const elapsed = Date.now() % CYCLE_MS;
-        const visible = elapsed < SHOW_MS;
-        feedPanel.classList.toggle("is-hidden", !visible);
-        if (!visible) return;
-
-        const slide = SLIDES[Math.floor(elapsed / SLIDE_MS) % SLIDES.length];
+        // 常显，每 60 秒换一档（时政 → 游戏 → 足球）
+        const slide = SLIDES[Math.floor(Date.now() / SLIDE_MS) % SLIDES.length];
         if (slide.key !== currentKey) {
           currentKey = slide.key;
           renderFeed(slide.key, slide.label);
