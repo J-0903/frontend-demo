@@ -502,13 +502,24 @@ async function digestNews() {
   );
   if (!list.length) return { text: "今日暂无合适新闻", tag: "新闻" };
 
+  // 优先选「第一个短句就 ≤20 字」的标题，读起来不会断在半截
+  const shortTitle = (t) =>
+    String(t).replace(/^【[^】]*】\s*/, "").split(/[：:，,。！？!?]/)[0].trim();
+
+  const natural = list
+    .map((it) => ({ it, s: shortTitle(it.title) }))
+    .filter((x) => [...x.s].length >= 6 && [...x.s].length <= 20);
+  const pool = natural.length
+    ? natural
+    : list.map((it) => ({ it, s: cutText(it.title, 20) }));
+
   // 用日期做种子，保证一天之内固定同一条，跨天自动换
   const daySeed = [...localDate()].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
-  const pick = list[daySeed % list.length];
+  const pick = pool[daySeed % pool.length];
   return {
     tag: "新闻",
-    text: cutText(pick.title, 20),
-    detail: { title: pick.title, source: pick.author_name, date: pick.publish_date },
+    text: pick.s,
+    detail: { title: pick.it.title, source: pick.it.author_name, date: pick.it.publish_date },
   };
 }
 
