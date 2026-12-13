@@ -579,13 +579,8 @@ async function juheJson(url) {
   return json;
 }
 
-/** 黄历里与 14–20 岁无关的词（美容、婚丧、农事等），展示前过滤掉 */
-const ALMANAC_BLOCK = [
-  "美甲", "浴足", "足浴", "沐浴", "理发", "洗发",
-  "开光", "祭祀", "祈福", "斋醮", "安葬", "入殓", "移柩", "开生坟", "修坟",
-  "嫁娶", "结婚", "订婚", "领证", "纳采", "问名",
-  "纳畜", "教牛马", "作灶", "伐木", "作梁", "破土", "动土", "栽种",
-];
+/** 黄历里不需要展示的词（目前只去掉「美甲浴足」） */
+const ALMANAC_BLOCK = ["美甲浴足"];
 /** 老黄历 */
 async function fetchAlmanac() {
   if (!EXTRA.almanacKey) throw new Error("未配置 JUHE_KEY_ALMANAC");
