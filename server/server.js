@@ -439,6 +439,11 @@ const SAFE_BLOCK = [
   "战争", "伤亡", "血腥", "暴力", "恐怖袭击", "车祸", "坠亡", "跳楼",
 ];
 
+/** 本地日期（YYYY-MM-DD），避免用 UTC 导致北京时间 0–8 点取到前一天 */
+function localDate(d = new Date()) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
 /** 按字符数截断，尽量停在标点处 */
 function cutText(text, max = 20) {
   const s = String(text || "").replace(/\s+/g, " ").trim();
@@ -469,7 +474,7 @@ async function juheGet(url) {
 /** 1. 老黄历 → 宜 … 忌 … */
 async function digestAlmanac() {
   if (!DIGEST.almanacKey) return { text: "老黄历未配置", tag: "黄历" };
-  const date = new Date().toISOString().slice(0, 10);
+  const date = localDate();
   const json = await juheGet(
     `https://v.juhe.cn/laohuangli/d?date=${date}&key=${DIGEST.almanacKey}`
   );
@@ -498,7 +503,7 @@ async function digestNews() {
   if (!list.length) return { text: "今日暂无合适新闻", tag: "新闻" };
 
   // 用日期做种子，保证一天之内固定同一条，跨天自动换
-  const daySeed = Math.floor(Date.now() / 86400000);
+  const daySeed = [...localDate()].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7) >>> 0;
   const pick = list[daySeed % list.length];
   return {
     tag: "新闻",
@@ -531,7 +536,7 @@ async function digestFootball() {
 
 /** 生成简报：三条各一行 */
 async function buildDigest() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDate();
   if (digestCache.data && digestCache.date === today) return digestCache;
 
   const results = await Promise.allSettled([digestAlmanac(), digestNews(), digestFootball()]);
