@@ -53,10 +53,13 @@ async function loadEnv(force = false) {
 await loadEnv();
 
 const CONFIG = {
+  provider: "qweather", // qweather | juhe
   key: "",
   host: "",
   location: "",
   locationName: "",
+  juheKey: "",
+  juheCity: "北京",
   port: 3000,
   refreshMs: 5 * 60 * 1000,
   lang: "zh",
@@ -65,12 +68,15 @@ const CONFIG = {
 
 /** 把 process.env 映射到 CONFIG（.env 热更新时也会重新调用） */
 function applyEnv() {
+  CONFIG.provider = (process.env.WEATHER_PROVIDER || "qweather").toLowerCase();
   CONFIG.key = process.env.QWEATHER_KEY || "";
   CONFIG.host = (process.env.QWEATHER_HOST || "devapi.qweather.com")
     .replace(/^https?:\/\//, "")
     .replace(/\/$/, "");
   CONFIG.location = process.env.QWEATHER_LOCATION || "101010100";
   CONFIG.locationName = process.env.QWEATHER_LOCATION_NAME || "";
+  CONFIG.juheKey = process.env.JUHE_KEY || "";
+  CONFIG.juheCity = process.env.JUHE_CITY || "北京";
   CONFIG.port = Number(process.env.PORT || 3000);
   CONFIG.refreshMs = Number(process.env.REFRESH_MS || 5 * 60 * 1000);
   CONFIG.lang = process.env.QWEATHER_LANG || "zh";
@@ -170,7 +176,111 @@ async function resolveCityName() {
 }
 
 /** 拉一次天气并写入缓存 */
+/* ------------------------------------------------------------------ */
+/* 聚合数据（juhe.cn）适配                                             */
+/* ------------------------------------------------------------------ */
+
+/** 聚合 wid（天气现象代码）→ 和风 icon 代码，前端不用改 */
+const JUHE_WID = {
+  "00": "100", "01": "101", "02": "104", "03": "300", "04": "302",
+  "05": "304", "06": "404", "07": "305", "08": "306", "09": "307",
+  "10": "310", "11": "311", "12": "312", "13": "407", "14": "400",
+  "15": "401", "16": "402", "17": "403", "18": "501", "19": "313",
+  "20": "507", "21": "314", "22": "315", "23": "316", "24": "317",
+  "25": "318", "26": "999", "27": "408", "28": "409", "29": "410",
+  "30": "504", "31": "503", "32": "508", "53": "502",
+};
+
+const widIcon = (v) => JUHE_WID[String(v ?? "").padStart(2, "0")] || "999";
+
+async function juheApi(pathname, params = {}) {
+  const url = new URL(`https://apis.juhe.cn${pathname}`);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  url.searchParams.set("key", CONFIG.juheKey);
+
+  const res = await fetch(url, {
+    headers: { Accept: "application/json", "User-Agent": "weather-server/1.0" },
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!res.ok) throw new Error(`聚合数据：HTTP ${res.status}`);
+
+  const json = await res.json();
+  if (json.error_code && Number(json.error_code) !== 0) {
+    throw new Error(`聚合数据：${json.reason || "调用失败"}（error_code=${json.error_code}）`);
+  }
+  return json;
+}
+
+/** 用聚合数据「天气预报」(ID:73) 刷新 */
+async function refreshJuhe() {
+  const json = await juheApi("/simpleWeather/query", { city: CONFIG.juheCity });
+  const result = json.result || {};
+  const rt = result.realtime || {};
+
+  const daily = (result.future || []).map((f) => {
+    const [min, max] = String(f.temperature || "")
+      .replace(/[℃\s]/g, "")
+      .split("/")
+      .map((x) => Number(x));
+    return {
+      date: f.date,
+      tempMin: Number.isFinite(min) ? min : null,
+      tempMax: Number.isFinite(max) ? max : null,
+      textDay: f.weather,
+      textNight: f.weather,
+      iconDay: widIcon(f.wid && typeof f.wid === "object" ? f.wid.day : f.wid),
+      sunrise: "",
+      sunset: "",
+    };
+  });
+
+  const temp = Number(rt.temperature);
+  const now = new Date();
+  cache.data = {
+    provider: "juhe",
+    city: result.city || CONFIG.juheCity,
+    location: result.city || CONFIG.juheCity,
+    updateTime: now.toISOString(),
+    now: {
+      temp,
+      feelsLike: temp, // 聚合不提供体感
+      text: rt.info,
+      icon: widIcon(rt.wid),
+      windDir: rt.direct,
+      windScale: String(rt.power || "").replace("级", ""),
+      humidity: Number(rt.humidity),
+      precip: null,
+      pressure: null,
+      vis: null,
+      aqi: rt.aqi ?? null,
+      obsTime: now.toISOString(),
+    },
+    daily,
+  };
+  cache.fetchedAt = Date.now();
+  cache.error = null;
+  console.log(
+    `[${new Date().toLocaleTimeString("zh-CN")}] 天气已更新（聚合）：${cache.data.city} ${temp}° ${rt.info}`
+  );
+}
+
 async function refreshWeather() {
+  if (CONFIG.provider === "juhe") {
+    if (!CONFIG.juheKey) {
+      cache.error = "未配置 JUHE_KEY，请在 server/.env 里填写";
+      cache.errorAt = Date.now();
+      return;
+    }
+    try {
+      await refreshJuhe();
+    } catch (err) {
+      cache.error = err.message || String(err);
+      cache.errorAt = Date.now();
+      console.error(`[${new Date().toLocaleTimeString("zh-CN")}] 天气更新失败：${cache.error}`);
+    }
+    return;
+  }
+
   if (!CONFIG.key) {
     cache.error = "未配置 QWEATHER_KEY，请在 server/.env 里填写";
     cache.errorAt = Date.now();
@@ -464,7 +574,8 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/health") {    const db = await loadMemos();
     return sendJson(res, 200, {
       ok: true,
-      keyConfigured: Boolean(CONFIG.key),
+      provider: CONFIG.provider,
+      keyConfigured: CONFIG.provider === "juhe" ? Boolean(CONFIG.juheKey) : Boolean(CONFIG.key),
       host: CONFIG.host,
       location: CONFIG.location,
       lastSuccess: cache.fetchedAt ? new Date(cache.fetchedAt).toISOString() : null,
@@ -495,7 +606,8 @@ server.listen(CONFIG.port, async () => {
   console.log(`  备忘录    http://127.0.0.1:${CONFIG.port}/api/memos   （当前 ${db.memos.length} 条）`);
   console.log(`  存储文件  ${MEMO_FILE}`);
   console.log(`  城市      ${CONFIG.location}`);
-  console.log(`  API Host  ${CONFIG.host}`);
+  console.log(`  数据源    ${CONFIG.provider === "juhe" ? "聚合数据 (juhe.cn)" : "和风天气"}`);
+  console.log(`  API Host  ${CONFIG.provider === "juhe" ? "apis.juhe.cn" : CONFIG.host}`);
   console.log(`  刷新间隔  ${Math.round(CONFIG.refreshMs / 60000)} 分钟`);
   console.log(`  API Key   ${CONFIG.key ? "已配置" : "⚠ 未配置（在 server/.env 里填 QWEATHER_KEY）"}`);
   console.log("");
